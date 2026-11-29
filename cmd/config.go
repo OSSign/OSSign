@@ -139,6 +139,7 @@ func (c *SigningConfig) GetSigner(timestamper pkcs9.Timestamper, ctx context.Con
 			Key:        c.OSSignServerConfig.Key,
 			Audience:   c.OSSignServerConfig.Audience,
 			Provider:   c.OSSignServerConfig.Provider,
+			AdminURL:   c.OSSignServerConfig.AdminUrl,
 			IDToken:    c.OSSignServerConfig.IdToken,
 			IDTokenEnv: c.OSSignServerConfig.IdTokenEnv,
 			Metadata:   c.OSSignServerConfig.Metadata,
@@ -195,6 +196,8 @@ type AzureTrustedConfig struct {
 // No secrets are needed: the CLI obtains an OIDC token from the CI provider
 // (e.g. GitHub Actions) and the server decides, based on the token's claims,
 // whether this repository/branch/environment may use the requested key.
+// Locally, provider "login" signs in as a person through the browser
+// instead, and the server's user policies decide.
 type OSSignServerConfig struct {
 	// Base URL of the OSSign Server, e.g. https://sign.example.com
 	Url string `json:"url" yaml:"url" mapstructure:"url"`
@@ -202,8 +205,12 @@ type OSSignServerConfig struct {
 	Key string `json:"key" yaml:"key" mapstructure:"key"`
 	// Audience to request in the OIDC token. Defaults to the server URL.
 	Audience string `json:"audience,omitempty" yaml:"audience,omitempty" mapstructure:"audience"`
-	// How to obtain the OIDC token: auto (default), github, gitlab, env or static
+	// How to obtain the OIDC token: auto (default), github, gitlab, env or
+	// static; or login to sign in through the browser
 	Provider string `json:"provider,omitempty" yaml:"provider,omitempty" mapstructure:"provider"`
+	// URL of the server's admin API and login, for provider login, when the
+	// server serves it apart from url (server.adminUrl). Defaults to url.
+	AdminUrl string `json:"adminUrl,omitempty" yaml:"adminUrl,omitempty" mapstructure:"adminUrl"`
 	// A pre-obtained OIDC token (provider: static)
 	IdToken string `json:"idToken,omitempty" yaml:"idToken,omitempty" mapstructure:"idToken"`
 	// Name of an environment variable holding the OIDC token (provider: env / gitlab)

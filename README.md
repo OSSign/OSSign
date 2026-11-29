@@ -311,7 +311,8 @@ tokenType: ossignServer
 ossignServer:
   url: https://sign.example.com
   key: release-windows
-  # Optional: audience, provider (auto|github|gitlab|env|static), idTokenEnv, idToken, metadata
+  # Optional: audience, provider (auto|github|gitlab|env|static|login), adminUrl, idTokenEnv, idToken, metadata
+  # provider: login signs locally as you, through a browser login (server auth.cli + user policies)
 ```
 
 **Command-line:**

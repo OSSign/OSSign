@@ -131,12 +131,18 @@ type Options struct {
 	// Audience is the audience requested for the OIDC token. Defaults to URL.
 	Audience string
 	// Provider selects how the OIDC token is obtained. One of
-	// "auto" (default), "github", "gitlab", "env" or "static".
+	// "auto" (default), "github", "gitlab", "env" or "static"; or "login"
+	// to sign in as a person through the browser (see login.go).
 	Provider string
 	// IDToken is a pre-obtained OIDC token (Provider = "static").
 	IDToken string
 	// IDTokenEnv is the name of an environment variable holding the OIDC token (Provider = "env").
 	IDTokenEnv string
+	// AdminURL is where the server's admin API and login live, for Provider
+	// "login". Defaults to URL.
+	AdminURL string
+	// NoBrowser prints the login URL instead of opening a browser (Provider "login").
+	NoBrowser bool
 	// Metadata is attached to every sign request for auditing purposes.
 	Metadata map[string]string
 	// HTTPClient can be used to override the HTTP client. Optional.
@@ -150,6 +156,8 @@ type Key struct {
 	http  *http.Client
 	token *TokenResponse
 	pub   crypto.PublicKey
+	// login is the CLI login token of Provider "login".
+	login string
 
 	Certs []*x509.Certificate
 }
@@ -231,6 +239,10 @@ func (k *Key) SignContext(ctx context.Context, digest []byte, opts crypto.Signer
 func (k *Key) ensureToken(ctx context.Context) error {
 	if k.token != nil && time.Until(k.token.ExpiresAt) > 30*time.Second {
 		return nil
+	}
+	if strings.EqualFold(k.opts.Provider, "login") {
+		k.token = nil
+		return k.loginToken(ctx)
 	}
 
 	idToken, err := GetIDToken(ctx, k.opts)
@@ -375,7 +387,7 @@ func hashName(h crypto.Hash) (string, error) {
 }
 
 // NewKey authenticates against the OSSign Server using the CI provider's OIDC
-// token, fetches the certificate chain for the configured key and returns a
+// token (or the person's browser login with Provider "login"), fetches the certificate chain for the configured key and returns a
 // certloader.Certificate ready for signing.
 func NewKey(ctx context.Context, opts Options, timestamper pkcs9.Timestamper) (*certloader.Certificate, error) {
 	if opts.URL == "" {
@@ -391,6 +403,15 @@ func NewKey(ctx context.Context, opts Options, timestamper pkcs9.Timestamper) (*
 	}
 	if base.Scheme != "https" && base.Hostname() != "localhost" && base.Hostname() != "127.0.0.1" {
 		return nil, fmt.Errorf("ossignServer.url must use https")
+	}
+	if opts.AdminURL != "" {
+		admin, err := url.Parse(opts.AdminURL)
+		if err != nil {
+			return nil, fmt.Errorf("invalid ossignServer.adminUrl: %w", err)
+		}
+		if admin.Scheme != "https" && admin.Hostname() != "localhost" && admin.Hostname() != "127.0.0.1" {
+			return nil, fmt.Errorf("ossignServer.adminUrl must use https")
+		}
 	}
 
 	httpClient := opts.HTTPClient

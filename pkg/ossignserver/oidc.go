@@ -83,8 +83,11 @@ func GetIDToken(ctx context.Context, opts Options) (string, error) {
 		}
 		return "", fmt.Errorf("could not detect an OIDC token source. On GitHub Actions make sure the job has `permissions: id-token: write`; otherwise set ossignServer.provider")
 
+	case "login":
+		return "", fmt.Errorf("provider \"login\" signs in through the browser and uses no OIDC token")
+
 	default:
-		return "", fmt.Errorf("unknown ossignServer.provider %q (expected auto, github, gitlab, env or static)", opts.Provider)
+		return "", fmt.Errorf("unknown ossignServer.provider %q (expected auto, github, gitlab, env, static or login)", opts.Provider)
 	}
 }
 
