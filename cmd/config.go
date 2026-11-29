@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/ossign/ossign/pkg/azure"
+	"github.com/ossign/ossign/pkg/certchain"
 	"github.com/ossign/ossign/pkg/ossignserver"
 	"github.com/sassoftware/relic/v8/lib/certloader"
 	"github.com/sassoftware/relic/v8/lib/pkcs9"
@@ -53,6 +55,13 @@ type SigningConfig struct {
 	CertConfig CertConfig `json:"certificate,omitempty" yaml:"certificate,omitempty" mapstructure:"certificate"`
 
 	OSSignServerConfig OSSignServerConfig `json:"ossignServer,omitempty" yaml:"ossignServer,omitempty" mapstructure:"ossignServer"`
+
+	// Chain holds extra (intermediate) CA certificates, PEM encoded, to
+	// include in signatures when the key source only provides the leaf.
+	Chain string `json:"chain,omitempty" yaml:"chain,omitempty" mapstructure:"chain"`
+	// FetchChain enables downloading missing intermediate certificates via
+	// the certificate's AIA CA Issuers URL. Defaults to true.
+	FetchChain *bool `json:"fetchChain,omitempty" yaml:"fetchChain,omitempty" mapstructure:"fetchChain"`
 
 	TimestampUrl   string `json:"timestampUrl,omitempty" yaml:"timestampUrl,omitempty" mapstructure:"timestampUrl"`
 	MsTimestampUrl string `json:"msTimestampUrl,omitempty" yaml:"msTimestampUrl,omitempty" mapstructure:"msTimestampUrl"`
@@ -116,7 +125,32 @@ func (c *SigningConfig) Validate() error {
 	return nil
 }
 
-func (c *SigningConfig) GetSigner(timestamper pkcs9.Timestamper, ctx context.Context) (signerCert *certloader.Certificate, err error) {
+// GetSigner loads the configured signing key and its certificate, and
+// completes the certificate chain so signatures carry the intermediates.
+func (c *SigningConfig) GetSigner(timestamper pkcs9.Timestamper, ctx context.Context) (*certloader.Certificate, error) {
+	signerCert, err := c.getSigner(timestamper, ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	extra, err := certchain.Parse([]byte(c.Chain))
+	if err != nil {
+		return nil, fmt.Errorf("parsing chain: %w", err)
+	}
+
+	signerCert.Certificates = certchain.Complete(ctx, signerCert.Leaf, signerCert.Certificates, certchain.Options{
+		Extra: extra,
+		Fetch: c.FetchChain == nil || *c.FetchChain,
+	})
+
+	for i, crt := range signerCert.Chain() {
+		slog.Debug("Signing certificate chain", "index", i, "subject", crt.Subject.String(), "issuer", crt.Issuer.String())
+	}
+
+	return signerCert, nil
+}
+
+func (c *SigningConfig) getSigner(timestamper pkcs9.Timestamper, ctx context.Context) (signerCert *certloader.Certificate, err error) {
 	if c.TokenType == TokenTypeAzure {
 		azconfig, err := azure.NewAzureKey(c.AzureConfig.VaultUrl, c.AzureConfig.TenantId, c.AzureConfig.ClientId, c.AzureConfig.ClientSecret, c.AzureConfig.CertificateName, c.AzureConfig.CertificateVersion, ctx)
 		if err != nil {

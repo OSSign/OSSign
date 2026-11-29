@@ -70,7 +70,7 @@ func verifyDetached(sigPath, contentPath string) (signerInfo, error) {
 	if err != nil {
 		return signerInfo{}, err
 	}
-	info := signerInfo{Cert: v.Certificate}
+	info := signerInfo{Cert: v.Certificate, Certs: v.Intermediates}
 	if t, err := v.SignerInfo.SigningTime(); err == nil {
 		info.SignedAt = t
 	}
@@ -79,6 +79,7 @@ func verifyDetached(sigPath, contentPath string) (signerInfo, error) {
 
 type signerInfo struct {
 	Cert      *x509.Certificate
+	Certs     []*x509.Certificate
 	Hash      crypto.Hash
 	Timestamp *pkcs9.CounterSignature
 	Opus      *authenticode.SpcSpOpusInfo
@@ -115,26 +116,26 @@ func runVerify(cmd *cobra.Command, args []string) error {
 			return fail(err)
 		}
 		for _, s := range sigs {
-			signers = append(signers, signerInfo{Cert: s.Certificate, Hash: s.ImageHashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
+			signers = append(signers, signerInfo{Cert: s.Certificate, Certs: s.Intermediates, Hash: s.ImageHashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
 		}
 	case ".msi":
 		s, err := authenticode.VerifyMSI(f, false)
 		if err != nil {
 			return fail(err)
 		}
-		signers = append(signers, signerInfo{Cert: s.Certificate, Hash: s.HashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
+		signers = append(signers, signerInfo{Cert: s.Certificate, Certs: s.Intermediates, Hash: s.HashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
 	case ".cab":
 		s, err := authenticode.VerifyCab(f, false)
 		if err != nil {
 			return fail(err)
 		}
-		signers = append(signers, signerInfo{Cert: s.Certificate, Hash: s.HashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
+		signers = append(signers, signerInfo{Cert: s.Certificate, Certs: s.Intermediates, Hash: s.HashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
 	case ".appx", ".msix", ".appxbundle", ".msixbundle":
 		s, err := signappx.Verify(f, st.Size(), false)
 		if err != nil {
 			return fail(err)
 		}
-		signers = append(signers, signerInfo{Cert: s.Signature.Certificate, Hash: s.Hash, Timestamp: s.Signature.CounterSignature, Opus: s.OpusInfo})
+		signers = append(signers, signerInfo{Cert: s.Signature.Certificate, Certs: s.Signature.Intermediates, Hash: s.Hash, Timestamp: s.Signature.CounterSignature, Opus: s.OpusInfo})
 	case ".ps1", ".psm1", ".psd1", ".ps1xml":
 		style, ok := authenticode.GetSigStyle(path)
 		if !ok {
@@ -144,7 +145,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fail(err)
 		}
-		signers = append(signers, signerInfo{Cert: s.Certificate, Hash: s.HashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
+		signers = append(signers, signerInfo{Cert: s.Certificate, Certs: s.Intermediates, Hash: s.HashFunc, Timestamp: s.CounterSignature, Opus: s.OpusInfo})
 	default:
 		return fail(fmt.Errorf("don't know how to verify %s files", ext))
 	}
@@ -174,6 +175,13 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		fmt.Printf("  Issuer:     %s\n", s.Cert.Issuer.String())
 		fmt.Printf("  Serial:     %s\n", s.Cert.SerialNumber.Text(16))
 		fmt.Printf("  Valid:      %s to %s\n", s.Cert.NotBefore.UTC().Format(time.RFC3339), s.Cert.NotAfter.UTC().Format(time.RFC3339))
+		for j, crt := range s.Certs {
+			label := ""
+			if j == 0 {
+				label = "Embedded:"
+			}
+			fmt.Printf("  %-11s %s\n", label, crt.Subject.CommonName)
+		}
 		if s.Hash != 0 {
 			fmt.Printf("  Digest:     %s (verified)\n", s.Hash)
 		}

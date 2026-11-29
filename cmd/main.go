@@ -62,6 +62,12 @@ func Run(cmd *cobra.Command, args []string) {
 		fatal("No input file specified")
 	}
 
+	// Check required settings and fill in defaults (timestamp URLs, signature
+	// type), whichever way the config was loaded.
+	if err := GlobalConfig.Validate(); err != nil {
+		fatal("Invalid configuration", "error", err)
+	}
+
 	// Default is signing in place, which is what the ossign action, the npm
 	// package and build-tool hooks expect. Use -o to write a copy instead.
 	if GlobalConfig.OutputFile == "" {
